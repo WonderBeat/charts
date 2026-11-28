@@ -1,0 +1,97 @@
+# SPDX-FileCopyrightText: 2026 gato
+# SPDX-LicenseIdentifier: MIT
+# OpenViking — context database for AI agents.
+# Chart vendored from volcengine/OpenViking@deploy/helm v0.2.0 (no upstream chart exists).
+# Deploy: KUBECONFIG=~/.kube/hungary helmfile apply   (from this dir)
+# Expose: ClusterIP svc :1933 -> CF tunnel (no k8s ingress).
+# Secrets (api keys) live in secret.yaml; helm merges it deep with chart defaults.
+releases:
+  - name: openviking
+    namespace: default
+    chart: ./openviking
+    values:
+      - secret.yaml
+      - image:
+          repository: ghcr.io/volcengine/openviking
+          # v0.5.2: env renames + peer-id migration; gateway sidecar stays disabled
+          tag: v0.5.2
+          pullPolicy: IfNotPresent
+      - config:
+          storage:
+            vectordb:
+              dimension: 1536
+              distance_metric: cosine
+          server:
+            host: 0.0.0.0
+            port: 1933
+            # must stay 1: OpenViking takes an exclusive lock on the data dir, worker 2 crashes with DataDirectoryLocked.
+            workers: 1
+            cors_origins:
+              - "*"
+          log:
+            level: WARNING
+          embedding:
+            dense:
+              provider: openai
+              dimension: 1536
+              # qwen3-embedding-8b took 12-25s per call via openrouter; this one ~1s.
+              # Provider-prefixed: the gateway serves this only as openrouter/openai/..., and the
+              # viking key's allowed_models is prefix-matched, so the bare id is denied.
+              model: openrouter/openai/text-embedding-3-small
+              # OpenAI SDK default is base64; gateway 422s on it (server logs 09-14).
+              encoding_format: float
+            max_concurrent: 30
+            # Same model under a new id (openrouter/openai/...); dimension is unchanged,
+            # so keep the existing vectors instead of re-embedding the whole collection.
+            allow_metadata_override: true
+          # Per-queue inflight caps. session_commit fans out into embedding + VLM, so keep it small;
+          # upstream default is 8 and it is the knob that bounds how many sessions commit at once.
+          queue_workers:
+            session_commit:
+              max_concurrent: 1
+          # Idle auto-commit scheduler; upstream ships it disabled. Sweeps session .meta.json
+          # at 2 files/s and commits sessions idle for the policy timeout.
+          memory:
+            session_auto_commit:
+              enabled: true
+              check_interval_seconds: 600
+              scan_rate_limit_files_per_second: 2
+          vlm:
+            provider: openai
+            model: code-local
+            temperature: 0.2
+            # code-local (local GPU behind CF) can take minutes; wait up to 20min per call.
+            timeout: 1200
+            max_retries: 4
+            # extraction tried to emit >32k tokens and got cut off; both backends handle 256k+ ctx
+            max_tokens: 170000
+      - ingress:
+          enabled: false
+      - service:
+          type: ClusterIP
+          port: 1933
+      - persistence:
+          size: 20Gi
+      - resources:
+          limits:
+            memory: 1Gi
+          requests:
+            memory: 700Mi
+      - livenessProbe:
+          httpGet:
+            path: /health
+            port: http
+          # OpenViking takes ~35s to bind; avoid startup probe noise.
+          initialDelaySeconds: 60
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+      - readinessProbe:
+          httpGet:
+            path: /health
+            port: http
+          initialDelaySeconds: 5
+          periodSeconds: 30
+          # /ready gates on live OpenAI embed call; stuck unready under API latency.
+          timeoutSeconds: 60
+          failureThreshold: 6
