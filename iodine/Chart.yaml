@@ -1,0 +1,5 @@
+apiVersion: v2
+name: iodine
+description: IP-over-DNS tunnel (iodined) exposed on host :53 via hostNetwork
+version: 0.1.0
+appVersion: "0.8.0"

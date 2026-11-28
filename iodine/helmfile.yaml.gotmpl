@@ -1,0 +1,7 @@
+{{- $env := .Environment.Name -}}
+releases:
+  # Undeployed since the DNSTT swap (see dnstt/). Password goes in via --set or helm-secrets.
+  - name: iodined
+    chart: ./iodine
+    values:
+      - iodine/values.yaml

@@ -1,0 +1,50 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}
+  labels: { app: {{ .Release.Name }} }
+spec:
+  # One authoritative nameserver; never scale past a single replica.
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app: {{ .Release.Name }} }
+  template:
+    metadata:
+      labels: { app: {{ .Release.Name }} }
+    spec:
+      # Owns host :53 and lands the TUN interface in the host netns for routing.
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      nodeSelector:
+        kubernetes.io/hostname: {{ .Values.node }}
+      tolerations:
+        - operator: Exists
+      containers:
+        - name: iodined
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          # Call iodined via shell so argv is built by sh, not kubelet's $(VAR) expansion
+          # (which corrupts a first-position variable). env PASSWORD/NETWORK/DOMAIN feed it.
+          command: ["/bin/sh", "-c"]
+          args:
+            - 'exec iodined -c -f -P "$PASSWORD" "$NETWORK" "$DOMAIN"'
+          # archef2000/iodine runs "server" via entrypoint; configured through env.
+          securityContext:
+            # privileged: iodined creates a TUN and writes routes in the host netns.
+            privileged: true
+          env:
+            - name: PASSWORD
+              value: {{ .Values.password | quote }}
+            - name: DOMAIN
+              value: {{ .Values.domain | quote }}
+            - name: NETWORK
+              value: {{ .Values.network | quote }}
+            {{- with .Values.mtu }}
+            - name: MTU
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          resources: {{- toYaml .Values.resources | nindent 12 }}

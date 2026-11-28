@@ -1,0 +1,28 @@
+# Public node the delegated zone's NS A record points to (arm64 k3s worker).
+node: apol
+
+image:
+  # Alpine Debian-based exit-node iodined; arm64 + amd64. Env interface: PASSWORD/DOMAIN/NETWORK.
+  repository: archef2000/iodine
+  tag: "latest"
+  pullPolicy: IfNotPresent
+
+# Base domain delegated (NS) to this node. iodined answers authoritatively on :53.
+domain: dns.gladiators.dev
+
+# Tunnel gateway/prefix handed to clients (image NETWORK var, base IP form).
+# Exit-node egress is masqueraded out the host WAN by node nftables POSTROUTING.
+network: 10.66.0.1
+
+# Shared client/server password. Override via helm-secrets at deploy time.
+password: changeme
+
+# Cap path MTU when the DNS path is tight (image MTU var, bytes). Empty = iodined default.
+mtu: ""
+
+# Extra image env (FORWARD_DEST, DNS_SERVER, LOG_LEVEL, ...).
+extraEnv: []
+
+resources:
+  requests: { cpu: 50m, memory: 32Mi }
+  limits: { memory: 128Mi }
