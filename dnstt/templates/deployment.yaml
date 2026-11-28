@@ -1,0 +1,57 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}
+  labels: { app: {{ .Release.Name }} }
+spec:
+  # Single authoritative nameserver for the zone; one replica only.
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app: {{ .Release.Name }} }
+  template:
+    metadata:
+      labels: { app: {{ .Release.Name }} }
+    spec:
+      # Binds host UDP/53 directly; no Service, no TUN, no privileges.
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      nodeSelector:
+        kubernetes.io/hostname: {{ .Values.node }}
+      tolerations:
+        - operator: Exists
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        # dnstt carries the tunnel and forwards it to Dante on loopback.
+        - name: dnstt
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - >-
+              exec dnstt-server -udp {{ .Values.listenAddress }}:53 -privkey-file /etc/dnstt/key
+              -mtu {{ .Values.mtu }} {{ .Values.domain }} 127.0.0.1:{{ .Values.socksPort }}
+          resources: {{- toYaml .Values.resources.dnstt | nindent 12 }}
+          volumeMounts:
+            - { name: key, mountPath: /etc/dnstt, readOnly: true }
+        # SOCKS5 exit the tunnel terminates in; loopback-only, so the WAN never sees it.
+        - name: dante
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            # Dante runs in the foreground by default; -D would daemonize and end the container.
+            - exec danted -f /etc/danted/danted.conf
+          resources: {{- toYaml .Values.resources.dante | nindent 12 }}
+          volumeMounts:
+            - { name: dante, mountPath: /etc/danted, readOnly: true }
+      volumes:
+        - name: key
+          secret:
+            secretName: {{ .Values.keySecret }}
+            items:
+              - { key: privkey, path: key, mode: 256 }
+        - name: dante
+          configMap:
+            name: {{ .Release.Name }}-dante

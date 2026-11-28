@@ -1,0 +1,39 @@
+image:
+  repository: harbor.gladiators.dev/library/dnstt
+  tag: "0.1.1"
+  pullPolicy: IfNotPresent
+
+# apol's k3s registries.yaml carries Harbor credentials, so no pull secret is needed.
+imagePullSecrets: []
+
+# Node holding the public IP that the zone's NS record points at.
+node: apol
+
+# Bind address for UDP/53. apol's systemd-resolved keeps stub listeners on
+# 127.0.0.53/54:53, and dnstt-server (unlike iodined) does not set SO_REUSEADDR,
+# so a wildcard bind fails EADDRINUSE. Pinning the WAN address also keeps the
+# tunnel off the nebula and CNI interfaces.
+listenAddress: 46.225.156.182
+
+# Zone delegated to this host. dnstt-server is authoritative for it on UDP/53.
+domain: dns.gladiators.dev
+
+# Noise private key produced by keygen.sh; the matching public key goes into the SlipNet profile.
+keySecret: dnstt-keys
+
+# Packet size handed to the tunnel; 1232 is the upstream default (EDNS UDP payload).
+mtu: 1232
+
+# Dante exit interface. On apol the WAN is eth0.
+externalInterface: eth0
+socksPort: 1080
+
+# No cpu requests or limits: a CPU request only adds scheduling weight here, and a
+# limit would CFS-throttle the tunnel while the node sits idle. Memory limits stay.
+resources:
+  dnstt:
+    requests: { memory: 64Mi }
+    limits: { memory: 256Mi }
+  dante:
+    requests: { memory: 32Mi }
+    limits: { memory: 128Mi }

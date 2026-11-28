@@ -1,0 +1,5 @@
+apiVersion: v2
+name: dnstt
+description: DNSTT DNS tunnel (dnstt-server + Dante SOCKS5) for SlipNet clients
+version: 0.1.0
+appVersion: "dnstt"

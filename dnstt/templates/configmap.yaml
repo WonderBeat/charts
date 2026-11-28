@@ -1,0 +1,26 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-dante
+data:
+  danted.conf: |
+    # Loopback-only SOCKS5; dnstt-server is the sole client, Noise already authenticates the tunnel.
+    logoutput: /dev/stdout
+    user.privileged: root
+    user.unprivileged: nobody
+
+    internal: 127.0.0.1 port = {{ .Values.socksPort }}
+    external: {{ .Values.externalInterface }}
+    socksmethod: none
+    compatibility: sameport
+    extension: bind
+
+    client pass {
+        from: 127.0.0.0/8 to: 0.0.0.0/0
+        log: error
+    }
+    socks pass {
+        from: 127.0.0.0/8 to: 0.0.0.0/0
+        command: bind connect udpassociate
+        log: error
+    }

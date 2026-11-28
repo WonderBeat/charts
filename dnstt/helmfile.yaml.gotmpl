@@ -1,0 +1,7 @@
+{{- $env := .Environment.Name -}}
+releases:
+  # Private key lives in the dnstt-keys Secret; create it with scripts/keygen.sh.
+  - name: dnstt
+    chart: ./dnstt
+    values:
+      - dnstt/values.yaml
